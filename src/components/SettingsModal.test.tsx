@@ -4,6 +4,7 @@ import { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { expect, it, vi } from 'vitest'
 import { useStore } from '../store'
+import { DEFAULT_SETTINGS } from '../store/settingsSchema'
 import SettingsModal from './SettingsModal'
 
 it('switches the open settings dialog and keeps the active API profile', () => {
@@ -16,7 +17,7 @@ it('switches the open settings dialog and keeps the active API profile', () => {
 
   try {
     act(() => {
-      useStore.getState().setSettings({ language: 'zh-CN' })
+      useStore.getState().setSettings({ ...DEFAULT_SETTINGS, language: 'zh-CN' })
       useStore.getState().setShowSettings(true)
       root.render(<SettingsModal />)
     })

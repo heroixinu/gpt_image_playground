@@ -753,6 +753,7 @@ describe('callImageApi (custom providers)', () => {
     const result = await callImageApi({
       settings: {
         ...DEFAULT_SETTINGS,
+        apiProxy,
         baseUrl: 'https://sub2api.example.com/v1',
         apiKey: 'test-key',
         profiles: [{
