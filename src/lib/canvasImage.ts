@@ -1,12 +1,13 @@
+import { t } from '../i18n'
 import { blobToDataUrl } from './dataUrl'
-import { assertUsableMaskCoverage, classifyMaskAlpha, type MaskCoverage } from './mask'
+import { alphaMaskToBinaryMaskPixels, assertUsableMaskCoverage, classifyMaskAlpha, type MaskCoverage } from './mask'
 
 export async function loadImage(dataUrl: string): Promise<HTMLImageElement> {
   const src = await withSvgIntrinsicSize(dataUrl)
   return new Promise((resolve, reject) => {
     const image = new Image()
     image.onload = () => resolve(image)
-    image.onerror = () => reject(new Error('图片加载失败'))
+    image.onerror = () => reject(new Error(t('runtimeErrors.imageLoadFailed')))
     image.src = src
   })
 }
@@ -69,10 +70,27 @@ export async function maskDataUrlToPngBlob(maskDataUrl: string): Promise<Blob> {
   return blob
 }
 
+/** 将 alpha 遮罩 data URL 转为黑白二值 PNG data URL（白 #FFFFFF 为编辑区，黑 #000000 为保留区） */
+export async function alphaMaskToBinaryPngDataUrl(maskDataUrl: string): Promise<string> {
+  const image = await loadImage(maskDataUrl)
+  const canvas = document.createElement('canvas')
+  canvas.width = image.naturalWidth
+  canvas.height = image.naturalHeight
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('当前浏览器不支持 Canvas')
+  ctx.drawImage(image, 0, 0)
+  const source = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  const binary = alphaMaskToBinaryMaskPixels(source)
+  const output = ctx.createImageData(canvas.width, canvas.height)
+  output.data.set(binary)
+  ctx.putImageData(output, 0, 0)
+  return blobToDataUrl(await canvasToBlob(canvas, 'image/png'))
+}
+
 export async function canvasToBlob(canvas: HTMLCanvasElement, type = 'image/png', quality?: number): Promise<Blob> {
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
-      if (!blob) reject(new Error('图片导出失败'))
+      if (!blob) reject(new Error(t('runtimeErrors.imageExportFailed')))
       else resolve(blob)
     }, type, quality)
   })

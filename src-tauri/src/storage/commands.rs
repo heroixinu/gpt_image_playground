@@ -12,6 +12,7 @@ use super::{
     Doc, FileMeta, ImageStat, Kind, Result, Storage, StorageError, StorageInfo, StorageState,
     CONVERSATIONS, TASKS,
 };
+use crate::i18n;
 
 const SOURCES: [&str; 3] = ["upload", "generated", "mask"];
 
@@ -22,7 +23,12 @@ async fn run<T: Send + 'static>(
     let storage: Arc<Storage> = state.0.clone()?;
     tauri::async_runtime::spawn_blocking(move || f(&storage))
         .await
-        .map_err(|err| StorageError::new("io", format!("存储任务异常结束：{err}")))?
+        .map_err(|err| {
+            StorageError::new(
+                "io",
+                i18n::err("存储任务异常结束", "Storage task exited unexpectedly", err),
+            )
+        })?
 }
 
 fn header(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -136,7 +142,19 @@ pub async fn conversations_replace(
     state: State<'_, StorageState>,
     conversations: Vec<Doc>,
 ) -> Result<()> {
-    run(state, move |s| s.replace_conversations(&conversations)).await
+    run(state, move |s| s.write_conversations(&conversations, None)).await
+}
+
+#[tauri::command]
+pub async fn conversations_update(
+    state: State<'_, StorageState>,
+    conversations: Vec<Doc>,
+    deleted_ids: Vec<String>,
+) -> Result<()> {
+    run(state, move |s| {
+        s.write_conversations(&conversations, Some(&deleted_ids))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -144,6 +162,24 @@ pub async fn image_get(state: State<'_, StorageState>, id: String) -> Result<Res
     run(state, move |s| s.get_file(Kind::Image, &id))
         .await
         .map(|found| Response::new(encode_file(found)))
+}
+
+#[tauri::command]
+pub async fn image_meta(state: State<'_, StorageState>, id: String) -> Result<Option<FileMeta>> {
+    run(state, move |s| s.image_meta(&id)).await
+}
+
+#[tauri::command]
+pub async fn image_dimensions_update(
+    state: State<'_, StorageState>,
+    id: String,
+    width: i64,
+    height: i64,
+) -> Result<bool> {
+    run(state, move |s| {
+        s.update_image_dimensions(&id, width, height)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -162,12 +198,21 @@ pub async fn images_clear(state: State<'_, StorageState>) -> Result<()> {
 }
 
 #[tauri::command]
-pub async fn image_ids(state: State<'_, StorageState>) -> Result<Vec<String>> {
-    run(state, |s| s.image_ids()).await
+pub async fn image_ids(
+    state: State<'_, StorageState>,
+    include_thumbnails: Option<bool>,
+) -> Result<Vec<String>> {
+    run(state, move |s| {
+        s.image_ids(include_thumbnails.unwrap_or(false))
+    })
+    .await
 }
 
 #[tauri::command]
-pub async fn image_paths(state: State<'_, StorageState>, ids: Vec<String>) -> Result<Vec<Option<String>>> {
+pub async fn image_paths(
+    state: State<'_, StorageState>,
+    ids: Vec<String>,
+) -> Result<Vec<Option<String>>> {
     run(state, move |s| s.image_paths(&ids)).await
 }
 
@@ -212,8 +257,12 @@ pub async fn storage_info(state: State<'_, StorageState>) -> Result<StorageInfo>
 #[tauri::command]
 pub async fn storage_open_dir(state: State<'_, StorageState>) -> Result<()> {
     run(state, |s| {
-        tauri_plugin_opener::open_path(s.root(), None::<&str>)
-            .map_err(|err| StorageError::new("io", format!("打开数据目录失败：{err}")))
+        tauri_plugin_opener::open_path(s.root(), None::<&str>).map_err(|err| {
+            StorageError::new(
+                "io",
+                i18n::err("打开数据目录失败", "Could not open data folder", err),
+            )
+        })
     })
     .await
 }

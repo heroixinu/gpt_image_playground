@@ -6,7 +6,7 @@ on:
     tags: ['v*']
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: tauri-release-${{ github.ref_name }}
@@ -15,6 +15,7 @@ concurrency:
 jobs:
   # job 级 if 不能引用 secrets，先由轻量 job 判断是否配置了签名私钥；未配置时跳过构建，网页版与 Docker 镜像在推送 tag 时直接部署
   check:
+    if: ${{ !github.event.deleted }}
     runs-on: ubuntu-latest
     outputs:
       enabled: ${{ steps.check.outputs.enabled }}
@@ -33,6 +34,8 @@ jobs:
   windows:
     needs: check
     if: ${{ needs.check.outputs.enabled == 'true' }}
+    permissions:
+      contents: write
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -53,8 +56,8 @@ jobs:
             echo "::error::src-tauri/Cargo.toml 的版本 $cargo_version 与 package.json 的版本 $version 不一致"
             exit 1
           fi
-          # Release 正文取 RELEASE.md 中对应版本的段落（含标题），与网页版、客户端的更新弹窗显示一致
-          awk -v head="## v$version（" 'index($0, head) == 1 { found = 1; print; next } found && /^## v/ { exit } found { print }' RELEASE.md > release-notes.md
+          # Release 正文取 RELEASE.md 中对应版本的段落（含标题，兼容单语中文与上中文下英文双语），与网页版、客户端的更新弹窗显示一致
+          awk -v zh="## v$version（" -v en="## v$version (" 'index($0, zh) == 1 || index($0, en) == 1 { found = 1; print; next } found && /^## v/ { exit } found { print }' RELEASE.md > release-notes.md
           if [[ ! -s release-notes.md ]]; then
             echo "::error::RELEASE.md 中没有 v$version 的发布记录"
             exit 1
@@ -104,3 +107,33 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.meta.outputs.tag }}
         run: gh release edit "$TAG" --title "$TAG" --notes-file release-notes.md --draft=false --prerelease=false
+
+  docker:
+    needs: [check, windows]
+    if: &publish >-
+      ${{ !cancelled() && needs.check.result == 'success' &&
+          (needs.windows.result == 'success' || (needs.check.outputs.enabled == 'false' && needs.windows.result == 'skipped')) }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/docker.yml
+
+  pages:
+    needs: [check, windows]
+    if: *publish
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy.yml
+    secrets:
+      VITE_DEFAULT_API_URL: ${{ secrets.VITE_DEFAULT_API_URL }}
+
+  vercel:
+    needs: [check, windows]
+    if: *publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/vercel-tag-deploy.yml
+    secrets:
+      VERCEL_DEPLOY_HOOK: ${{ secrets.VERCEL_DEPLOY_HOOK }}

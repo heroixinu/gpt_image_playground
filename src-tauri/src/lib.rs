@@ -1,9 +1,11 @@
+mod cli;
 mod close_watch;
 mod data_dir;
 mod diagnostics;
 mod files;
+mod fs_util;
 mod http;
-mod cli;
+mod i18n;
 mod migrate;
 mod proxy;
 mod storage;
@@ -14,6 +16,14 @@ use tauri::Manager;
 /// 命令行程序的入口（`src/bin/cli.rs`），见 `cli::command`
 pub fn run_cli() -> std::process::ExitCode {
     cli::command::run()
+}
+
+pub(crate) fn ipc_header<'a>(request: &'a tauri::ipc::Request<'_>, name: &str) -> &'a str {
+    request
+        .headers()
+        .get(name)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
 }
 
 pub fn run() {
@@ -62,7 +72,10 @@ pub fn run() {
             storage::commands::conversation_put,
             storage::commands::conversations_clear,
             storage::commands::conversations_replace,
+            storage::commands::conversations_update,
             storage::commands::image_get,
+            storage::commands::image_meta,
+            storage::commands::image_dimensions_update,
             storage::commands::image_put,
             storage::commands::image_delete,
             storage::commands::images_clear,
@@ -95,6 +108,7 @@ pub fn run() {
             http::http_send,
             http::http_read,
             http::http_cancel,
+            i18n::set_language,
             proxy::proxy_get,
             proxy::proxy_set,
             update::update_ready,
