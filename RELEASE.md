@@ -1,13 +1,13 @@
-## v0.8.7（2026-11-05）
-
-### 新增
-- 客户端启动时会自动把已安装的 Skill 更新到当前版本，更新失败时保留原有的 Skill 并给出提示。
-
-### 变更
-- GIF 的帧数和每帧时长默认直接填写 9 和 200，历史记录中显示实际使用的值。
-- 打开更新日志、公告和 Agent 对话时，Markdown 内容直接显示渲染效果，不再先显示原文。
+## v0.10.8（2026-12-25）
 
 ### 修复
-- 修复关闭输入框的「更多」后再次打开，透明背景的提示仍然显示的问题。
-- 修复输出 SVG 或 GIF 时，透明背景仍提示可在设置中选择实现方式的问题。
-- 修复在 **「设置 → Skill」** 中更新失败时，已安装的 Skill 可能被删除的问题。
+
+- 修复未识别 BytePlus 国际版 `dola-seedream` 模型 ID 前缀的问题，现可正常识别 Seedream 5.5 及以上模型并校验版本（Issue #190）。
+
+---
+
+## v0.10.8 (2026-12-25)
+
+### Fixed
+
+- Fixed BytePlus international `dola-seedream` model ID prefixes not being recognized, allowing Seedream 5.5+ models to be detected and version-checked properly (Issue #190).

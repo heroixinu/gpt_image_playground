@@ -12,6 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::{self, is_en, t};
+
 pub use images::{FileMeta, ImageStat, Kind};
 
 /// 按版本顺序执行的迁移，第 N 项把 schema 从 N 升到 N+1；已发布的项不能修改，只能追加
@@ -107,7 +109,12 @@ pub fn data_dir() -> std::io::Result<PathBuf> {
 /// 启动时调用：打开存储并在后台清理孤儿文件；失败只记录日志，由命令把错误交给前端
 pub fn init() -> StorageState {
     let opened = data_dir()
-        .map_err(|err| StorageError::new("unavailable", format!("无法定位数据目录：{err}")))
+        .map_err(|err| {
+            StorageError::new(
+                "unavailable",
+                i18n::err("无法定位数据目录", "Could not locate data folder", err),
+            )
+        })
         .and_then(|dir| Storage::open(&dir))
         .map(Arc::new);
     match &opened {
@@ -147,17 +154,29 @@ fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
         Some(v) => v.parse().map_err(|_| {
             StorageError::new(
                 "unavailable",
-                format!("数据库版本信息已损坏（{v}），无法打开数据库"),
+                if is_en() {
+                    format!("Database version metadata is corrupted ({v}); cannot open database")
+                } else {
+                    format!("数据库版本信息已损坏（{v}），无法打开数据库")
+                },
             )
         })?,
     };
     if version > migrations.len() {
+        // 含“高于当前客户端” / “newer than this app supports”，供前端 src/App.tsx 区分恢复建议，修改需同步
         return Err(StorageError::new(
             "unavailable",
-            format!(
-                "数据库版本（{version}）高于当前客户端支持的版本（{}），请升级客户端",
-                migrations.len()
-            ),
+            if is_en() {
+                format!(
+                    "Database version ({version}) is newer than this app supports ({}). Please update the app.",
+                    migrations.len()
+                )
+            } else {
+                format!(
+                    "数据库版本（{version}）高于当前客户端支持的版本（{}），请升级客户端",
+                    migrations.len()
+                )
+            },
         ));
     }
     for (idx, sql) in migrations.iter().enumerate().skip(version) {
@@ -174,11 +193,17 @@ fn migrate(conn: &mut Connection, migrations: &[&str]) -> Result<()> {
 
 fn put_doc(conn: &Connection, table: &str, doc: &Doc, now: i64) -> Result<()> {
     if doc.id.is_empty() {
-        return Err(StorageError::new("invalid_argument", "id 不能为空"));
+        return Err(StorageError::new(
+            "invalid_argument",
+            t("id 不能为空", "id must not be empty"),
+        ));
     }
     // 读取时会把所有记录拼成一个 JSON 数组，提前拦下非法 JSON，避免一条坏数据导致全部读取失败
     serde_json::from_str::<serde::de::IgnoredAny>(&doc.data).map_err(|err| {
-        StorageError::new("invalid_argument", format!("数据不是合法 JSON：{err}"))
+        StorageError::new(
+            "invalid_argument",
+            i18n::err("数据不是合法 JSON", "Data is not valid JSON", err),
+        )
     })?;
     conn.execute(
         &format!("INSERT OR REPLACE INTO {table} (id, data, updated_at) VALUES (?1, ?2, ?3)"),
@@ -193,10 +218,15 @@ impl Storage {
     }
 
     fn open_with(root: &Path, migrations: &[&str]) -> Result<Self> {
+        // 含“不可写” / “not writable”，供前端 src/App.tsx 区分恢复建议，修改需同步
         let unavailable = |err: std::io::Error| {
             StorageError::new(
                 "unavailable",
-                format!("数据目录不可写（{}）：{err}", root.display()),
+                if is_en() {
+                    format!("Data folder is not writable ({}): {err}", root.display())
+                } else {
+                    format!("数据目录不可写（{}）：{err}", root.display())
+                },
             )
         };
         for dir in ["images", "thumbnails", "tmp"] {
@@ -210,8 +240,12 @@ impl Storage {
             let _ = fs::remove_file(entry.path());
         }
 
-        let mut conn = Connection::open(root.join("data.db"))
-            .map_err(|err| StorageError::new("unavailable", format!("无法打开数据库：{err}")))?;
+        let mut conn = Connection::open(root.join("data.db")).map_err(|err| {
+            StorageError::new(
+                "unavailable",
+                i18n::err("无法打开数据库", "Could not open database", err),
+            )
+        })?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;")?;
         migrate(&mut conn, migrations)?;
         Ok(Self {
@@ -351,12 +385,22 @@ impl Storage {
         })
     }
 
-    /// 用给定列表整体替换对话，单个事务
-    pub fn replace_conversations(&self, conversations: &[Doc]) -> Result<()> {
+    /// 未指定删除列表时整体替换会话；增量更新和整体替换都在单个事务中提交。
+    pub fn write_conversations(
+        &self,
+        conversations: &[Doc],
+        deleted_ids: Option<&[String]>,
+    ) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
         let now = now_ms();
-        tx.execute("DELETE FROM agent_conversations", [])?;
+        if let Some(ids) = deleted_ids {
+            for id in ids {
+                tx.execute("DELETE FROM agent_conversations WHERE id = ?1", [id])?;
+            }
+        } else {
+            tx.execute("DELETE FROM agent_conversations", [])?;
+        }
         for doc in conversations {
             put_doc(&tx, CONVERSATIONS, doc, now)?;
         }
@@ -607,6 +651,28 @@ mod tests {
     }
 
     #[test]
+    fn conversation_updates_keep_unrelated_rows_and_roll_back_deletions() {
+        let dir = tempfile::tempdir().unwrap();
+        let storage = Storage::open(dir.path()).unwrap();
+        storage
+            .write_conversations(
+                &[doc("a", r#"{"id":"a"}"#), doc("b", r#"{"id":"b"}"#)],
+                None,
+            )
+            .unwrap();
+        let deleted = ["a".to_string()];
+        storage
+            .write_conversations(&[doc("c", r#"{"id":"c"}"#)], Some(&deleted))
+            .unwrap();
+        let stored = storage.docs_get_all(CONVERSATIONS).unwrap();
+        assert_eq!(stored, r#"[{"id":"b"},{"id":"c"}]"#);
+        assert!(storage
+            .write_conversations(&[doc("bad", "{")], Some(&["b".to_string()]))
+            .is_err());
+        assert_eq!(storage.docs_get_all(CONVERSATIONS).unwrap(), stored);
+    }
+
+    #[test]
     fn replace_conversations_is_atomic() {
         let dir = tempfile::tempdir().unwrap();
         let storage = Storage::open(dir.path()).unwrap();
@@ -614,7 +680,10 @@ mod tests {
             .doc_put(CONVERSATIONS, &doc("a", r#"{"id":"a"}"#))
             .unwrap();
         storage
-            .replace_conversations(&[doc("b", r#"{"id":"b"}"#), doc("c", r#"{"id":"c"}"#)])
+            .write_conversations(
+                &[doc("b", r#"{"id":"b"}"#), doc("c", r#"{"id":"c"}"#)],
+                None,
+            )
             .unwrap();
         assert_eq!(
             storage.docs_get_all(CONVERSATIONS).unwrap(),
@@ -622,7 +691,7 @@ mod tests {
         );
 
         let err = storage
-            .replace_conversations(&[doc("d", r#"{"id":"d"}"#), doc("e", "{bad")])
+            .write_conversations(&[doc("d", r#"{"id":"d"}"#), doc("e", "{bad")], None)
             .err()
             .unwrap();
         assert_eq!(err.code, "invalid_argument");
