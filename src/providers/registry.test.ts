@@ -23,7 +23,7 @@ describe('内置服务商', () => {
     ['xai', NATIVE_IMAGE_PROVIDERS.xai.baseUrl, 'v1', NATIVE_IMAGE_PROVIDERS.xai.model, false, false, true, true],
     ['bytedance', NATIVE_IMAGE_PROVIDERS.bytedance.baseUrl, 'v3', NATIVE_IMAGE_PROVIDERS.bytedance.model, false, false, true, true],
     ['new-api', '', 'v1', DEFAULT_IMAGES_MODEL, true, true, true, true],
-    ['sb2api-async', DEFAULT_BASE_URL, 'v1', DEFAULT_IMAGES_MODEL, true, false, true, true],
+    ['sb2api-async', DEFAULT_BASE_URL, 'v1', DEFAULT_IMAGES_MODEL, true, true, true, true],
     ['fal', DEFAULT_FAL_BASE_URL, 'v1', DEFAULT_FAL_MODEL_LIST, false, false, false, true],
   ] as const)('%s 提供对应的默认配置与能力', (id, baseUrl, apiVersion, model, codexCli, apiProxy, b64, asyncRecovery) => {
     const adapter = getProviderAdapter(settings, id)

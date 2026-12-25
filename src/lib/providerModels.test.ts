@@ -19,7 +19,7 @@ afterEach(() => {
 it.each([
   ['openai', '/v1/models', false],
   ['new-api', '/v1/models', false],
-  ['sb2api-async', '/v1/models', true],
+  ['sb2api-async', '/v1/models', false],
   ['bytedance', '/v3/models', true],
   ['xai', '/v1/image-generation-models', true],
 ] as const)('%s 关闭或不支持代理时直连当前地址并按顺序去重', async (provider, path, apiProxy) => {
@@ -112,10 +112,10 @@ it('fal.ai 代理逐页转发平台目录地址', async () => {
   } })])
 })
 
-it('启用部署代理时通过同源地址获取模型', async () => {
+it.each(['openai', 'sb2api-async'] as const)('%s 启用部署代理时通过同源地址获取模型', async (provider) => {
   const fetch = vi.fn().mockResolvedValue(Response.json({ data: [] }))
   vi.stubGlobal('fetch', fetch)
-  await fetchProviderModels({ ...profile, baseUrl: '', apiProxy: true }, signal)
+  await fetchProviderModels({ ...profile, provider, baseUrl: '', apiProxy: true }, signal)
   expect(fetch.mock.calls[0][0]).toBe('/api-proxy/models')
 })
 
